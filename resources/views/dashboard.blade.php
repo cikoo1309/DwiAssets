@@ -20,9 +20,13 @@
             <h1 class="mt-1 text-3xl font-bold tracking-tight">Halo, {{ auth()->user()->name }}</h1>
             <p class="mt-2 text-slate-600">Ringkasan inventaris dan aktivitas peminjaman perangkat.</p>
         </div>
-        <a href="{{ route('assets.index') }}" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">
-            Lihat katalog alat
-        </a>
+        @if (auth()->user()->role === 'peminjam')
+            <a href="{{ route('borrower.loans.create') }}" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">Ajukan peminjaman</a>
+        @elseif (auth()->user()->role === 'petugas')
+            <a href="{{ route('staff.loans.index') }}" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">Proses pengajuan</a>
+        @else
+            <a href="{{ route('assets.index') }}" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">Lihat katalog alat</a>
+        @endif
     </section>
 
     <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Ringkasan">
@@ -51,9 +55,9 @@
     <section class="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <h2 class="text-lg font-bold">Langkah berikutnya</h2>
         @if (auth()->user()->role === 'peminjam')
-            <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Periksa ketersediaan perangkat pada katalog. Pengajuan peminjaman dan pengembalian akan tersedia pada tahap implementasi berikutnya.</p>
+            <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Ajukan perangkat yang dibutuhkan, lalu catat pengembalian dengan memindai QR setiap unit.</p>
         @elseif (auth()->user()->role === 'petugas')
-            <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Pantau stok tersedia sebelum memproses serah terima. Alur persetujuan dan verifikasi QR akan ditambahkan pada tahap berikutnya.</p>
+            <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Proses serah terima dengan memindai unit yang diserahkan, lalu verifikasi kondisi unit pada setiap batch pengembalian.</p>
         @else
             <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Data inventaris siap menjadi dasar pengelolaan kategori, alat, unit, serta label QR.</p>
         @endif

@@ -25,6 +25,11 @@
                     @if (auth()->user()->role === 'admin')
                         <a href="{{ route('admin.inventory.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Inventaris</a>
                         <a href="{{ route('admin.users.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Pengguna</a>
+                    @elseif (auth()->user()->role === 'petugas')
+                        <a href="{{ route('staff.loans.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Pengajuan</a>
+                        <a href="{{ route('staff.returns.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Pengembalian</a>
+                    @else
+                        <a href="{{ route('borrower.loans.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Peminjaman saya</a>
                     @endif
                     <span class="hidden text-slate-300 sm:inline" aria-hidden="true">|</span>
                     <span class="text-slate-600">{{ auth()->user()->name }}</span>

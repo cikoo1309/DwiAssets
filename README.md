@@ -11,7 +11,7 @@ DwiAssets is a Laravel application for tracking school IT equipment by physical 
 
 ## Local setup
 
-1. Copy `.env.example` to `.env` and set the MySQL connection values.
+1. Copy `.env.example` to `.env` and set the MySQL connection values. The default application timezone is `Asia/Jakarta`; change `APP_TIMEZONE` only if the school operates in another timezone.
 2. Set `DWIASSETS_INITIAL_ADMIN_NAME`, `DWIASSETS_INITIAL_ADMIN_USERNAME`, and `DWIASSETS_INITIAL_ADMIN_PASSWORD` in `.env` to provision the first local administrator. Do not commit these values.
 3. Run:
 
@@ -26,6 +26,7 @@ DwiAssets is a Laravel application for tracking school IT equipment by physical 
    ```
 
 The database seeder creates the administrator only when all three initial-admin environment values are present. It does not create an account with a built-in password.
+Run `php artisan schedule:work` in a separate local terminal so requests not handled on their submission day are marked expired. Production should invoke `php artisan schedule:run` every minute.
 
 ## Implemented foundation
 
@@ -36,13 +37,14 @@ The database seeder creates the administrator only when all three initial-admin 
 - Unit-first categories, assets, and inventory with opaque QR tokens.
 - Loan, per-unit handoff, partial-return batch, return-item, and activity-log schema.
 - Availability catalog showing only active assets and counting units that are both `tersedia` and `baik`.
-
-Loan approval, QR rendering/scanning, and the two-party return workflow are not implemented yet.
+- Borrower loan requests and staff handoff/rejection with same-day enforcement.
+- Partial borrower returns and staff QR-token re-verification, condition recording, and late-fee snapshots.
+- QR tokens can currently be entered or pasted one per line; camera scanning and QR image rendering are not implemented yet.
 
 ## Tests
 
 Run the focused feature tests with:
 
 ```sh
-php artisan test --compact tests/Feature/AuthAndDashboardTest.php tests/Feature/AssetCatalogTest.php
+php artisan test --compact tests/Feature/AuthAndDashboardTest.php tests/Feature/AssetCatalogTest.php tests/Feature/LoanWorkflowTest.php
 ```

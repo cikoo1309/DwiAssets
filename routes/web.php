@@ -4,7 +4,11 @@ use App\Http\Controllers\Admin\InventoryController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\AssetCatalogController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\BorrowerLoanController;
+use App\Http\Controllers\BorrowerReturnController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\StaffLoanController;
+use App\Http\Controllers\StaffReturnController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -40,6 +44,27 @@ Route::middleware('auth')->group(function () {
         ->name('dashboard.peminjam');
 
     Route::get('/alat', [AssetCatalogController::class, 'index'])->name('assets.index');
+
+    Route::prefix('peminjam')->name('borrower.')->middleware('role:peminjam')->group(function () {
+        Route::get('/peminjaman', [BorrowerLoanController::class, 'index'])->name('loans.index');
+        Route::get('/peminjaman/create', [BorrowerLoanController::class, 'create'])->name('loans.create');
+        Route::post('/peminjaman', [BorrowerLoanController::class, 'store'])->name('loans.store');
+        Route::post('/peminjaman/{loan}/batal', [BorrowerLoanController::class, 'cancel'])->name('loans.cancel');
+        Route::get('/peminjaman/{loan}', [BorrowerLoanController::class, 'show'])->name('loans.show');
+        Route::post('/peminjaman/{loan}/pengembalian', [BorrowerReturnController::class, 'store'])->name('returns.store');
+    });
+
+    Route::prefix('petugas')->name('staff.')->middleware('role:petugas')->group(function () {
+        Route::get('/peminjaman', [StaffLoanController::class, 'index'])->name('loans.index');
+        Route::get('/peminjaman/{loan}', [StaffLoanController::class, 'show'])->name('loans.show');
+        Route::post('/peminjaman/{loan}/serah-terima', [StaffLoanController::class, 'approve'])->name('loans.approve');
+        Route::post('/peminjaman/{loan}/tolak', [StaffLoanController::class, 'reject'])->name('loans.reject');
+
+        Route::get('/pengembalian', [StaffReturnController::class, 'index'])->name('returns.index');
+        Route::get('/pengembalian/{returnBatch}', [StaffReturnController::class, 'show'])->name('returns.show');
+        Route::post('/pengembalian/{returnBatch}/verifikasi', [StaffReturnController::class, 'verify'])->name('returns.verify');
+        Route::post('/pengembalian/{returnBatch}/tolak', [StaffReturnController::class, 'reject'])->name('returns.reject');
+    });
 
     Route::prefix('admin')->name('admin.')->middleware('role:admin')->group(function () {
         Route::get('/users', [UserController::class, 'index'])->name('users.index');
