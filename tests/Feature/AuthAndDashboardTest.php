@@ -47,6 +47,22 @@ test('users cannot open dashboards for another role', function () {
         ->assertForbidden();
 });
 
+test('authenticated pages are not cached', function () {
+    $borrower = User::factory()->create();
+
+    $response = $this->actingAs($borrower)
+        ->get(route('dashboard.peminjam'))
+        ->assertOk()
+        ->assertHeader('Pragma', 'no-cache')
+        ->assertHeader('Expires', '0');
+
+    expect($response->headers->get('Cache-Control'))
+        ->toContain('no-store')
+        ->toContain('private')
+        ->toContain('max-age=0')
+        ->toContain('must-revalidate');
+});
+
 test('logout invalidates the session and records the action', function () {
     $user = User::factory()->create();
 

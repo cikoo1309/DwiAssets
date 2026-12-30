@@ -25,6 +25,7 @@
                     @if (auth()->user()->role === 'admin')
                         <a href="{{ route('admin.inventory.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Inventaris</a>
                         <a href="{{ route('admin.qr-labels.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Label QR</a>
+                        <a href="{{ route('admin.transactions.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Transaksi</a>
                         <a href="{{ route('loan-units.lost.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Unit hilang</a>
                         <a href="{{ route('admin.users.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Pengguna</a>
                         <a href="{{ route('admin.activity-logs.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Audit log</a>

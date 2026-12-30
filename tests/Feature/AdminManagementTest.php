@@ -4,6 +4,7 @@ use App\Models\Asset;
 use App\Models\AssetUnit;
 use App\Models\Category;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -134,6 +135,24 @@ test('administrator can create a category asset and physical unit with a unique 
         ->assertViewHas('assets', fn ($assets) => $assets->first()->available_units_count === 1);
 });
 
+test('database rejects duplicate qr tokens for physical units', function () {
+    $category = Category::create(['name' => 'Perangkat']);
+    $asset = Asset::create(['category_id' => $category->id, 'name' => 'Laptop']);
+    $qrToken = (string) Str::uuid();
+
+    AssetUnit::create([
+        'asset_id' => $asset->id,
+        'inventory_code' => 'LT-001',
+        'qr_token' => $qrToken,
+    ]);
+
+    expect(fn () => AssetUnit::create([
+        'asset_id' => $asset->id,
+        'inventory_code' => 'LT-002',
+        'qr_token' => $qrToken,
+    ]))->toThrow(QueryException::class);
+});
+
 test('administrator can deactivate a category without deleting its asset records', function () {
     $admin = User::factory()->admin()->create();
     $category = Category::create(['name' => 'Perangkat', 'active' => true]);
@@ -176,4 +195,62 @@ test('an inventory unit currently assigned to a loan cannot be edited', function
         'status' => 'dipinjam',
         'condition' => 'baik',
     ]);
+});
+
+test('administrator can search and filter inventory units by code asset category status and condition', function () {
+    $admin = User::factory()->admin()->create();
+    $computerCategory = Category::create(['name' => 'Komputer']);
+    $audioCategory = Category::create(['name' => 'Audio']);
+    $workstation = Asset::create(['category_id' => $computerCategory->id, 'name' => 'Workstation']);
+    $laptop = Asset::create(['category_id' => $computerCategory->id, 'name' => 'Laptop']);
+    $speaker = Asset::create(['category_id' => $audioCategory->id, 'name' => 'Speaker']);
+    $matchingUnit = AssetUnit::create([
+        'asset_id' => $workstation->id,
+        'inventory_code' => 'MATCH-001',
+        'qr_token' => (string) Str::uuid(),
+        'condition' => 'rusak',
+        'status' => 'nonaktif',
+    ]);
+    $sameAssetUnit = AssetUnit::create([
+        'asset_id' => $workstation->id,
+        'inventory_code' => 'OTHER-001',
+        'qr_token' => (string) Str::uuid(),
+        'condition' => 'baik',
+        'status' => 'tersedia',
+    ]);
+    $sameCategoryUnit = AssetUnit::create([
+        'asset_id' => $laptop->id,
+        'inventory_code' => 'OTHER-002',
+        'qr_token' => (string) Str::uuid(),
+        'condition' => 'rusak',
+        'status' => 'nonaktif',
+    ]);
+    $otherCategoryUnit = AssetUnit::create([
+        'asset_id' => $speaker->id,
+        'inventory_code' => 'OTHER-003',
+        'qr_token' => (string) Str::uuid(),
+        'condition' => 'rusak',
+        'status' => 'nonaktif',
+    ]);
+
+    $response = $this->actingAs($admin)
+        ->get(route('admin.inventory.index', [
+            'search' => 'MATCH-001',
+            'category_id' => $computerCategory->id,
+            'asset_id' => $workstation->id,
+            'status' => 'nonaktif',
+            'condition' => 'rusak',
+        ]));
+
+    $response->assertOk()
+        ->assertSee('MATCH-001')
+        ->assertDontSee('OTHER-001')
+        ->assertDontSee('OTHER-002')
+        ->assertDontSee('OTHER-003')
+        ->assertViewHas('units', fn ($units) => $units->total() === 1
+            && $units->first()->is($matchingUnit));
+
+    $this->get(route('admin.inventory.index', ['search' => 'Workstation']))
+        ->assertOk()
+        ->assertSee($sameAssetUnit->inventory_code);
 });

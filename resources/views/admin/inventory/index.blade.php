@@ -134,6 +134,49 @@
             <h2 class="text-xl font-bold">Unit fisik</h2>
             <p class="mt-1 text-sm text-slate-500">Setiap unit memiliki kode inventaris dan token QR unik. Unit aktif yang dipinjam tidak dapat dikoreksi.</p>
         </div>
+    <form method="GET" action="{{ route('admin.inventory.index') }}#units" class="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <label for="unit-search" class="text-sm font-medium">Cari kode atau nama alat
+            <input id="unit-search" name="search" value="{{ $search }}" maxlength="100" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" placeholder="Contoh: PC-001">
+        </label>
+        <label for="unit-category-filter" class="text-sm font-medium">Kategori
+            <select id="unit-category-filter" name="category_id" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal">
+                <option value="">Semua kategori</option>
+                @foreach ($allCategories as $category)
+                    <option value="{{ $category->id }}" @selected((string) ($filters['category_id'] ?? '') === (string) $category->id)>{{ $category->name }}</option>
+                @endforeach
+            </select>
+        </label>
+        <label for="unit-asset-filter" class="text-sm font-medium">Master alat
+            <select id="unit-asset-filter" name="asset_id" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal">
+                <option value="">Semua alat</option>
+                @foreach ($allAssets as $asset)
+                    <option value="{{ $asset->id }}" @selected((string) ($filters['asset_id'] ?? '') === (string) $asset->id)>{{ $asset->name }}</option>
+                @endforeach
+            </select>
+        </label>
+        <label for="unit-status-filter" class="text-sm font-medium">Status
+            <select id="unit-status-filter" name="status" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal">
+                <option value="">Semua status</option>
+                @foreach (['tersedia' => 'Tersedia', 'dipinjam' => 'Dipinjam', 'nonaktif' => 'Nonaktif'] as $statusValue => $statusLabel)
+                    <option value="{{ $statusValue }}" @selected(($filters['status'] ?? '') === $statusValue)>{{ $statusLabel }}</option>
+                @endforeach
+            </select>
+        </label>
+        <label for="unit-condition-filter" class="text-sm font-medium">Kondisi
+            <select id="unit-condition-filter" name="condition" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal">
+                <option value="">Semua kondisi</option>
+                @foreach (['baik' => 'Baik', 'rusak' => 'Rusak', 'hilang' => 'Hilang'] as $conditionValue => $conditionLabel)
+                    <option value="{{ $conditionValue }}" @selected(($filters['condition'] ?? '') === $conditionValue)>{{ $conditionLabel }}</option>
+                @endforeach
+            </select>
+        </label>
+        <div class="flex items-end gap-2 lg:col-span-5">
+            <button type="submit" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Terapkan filter</button>
+            @if ($search !== '' || filled($filters['category_id'] ?? null) || filled($filters['asset_id'] ?? null) || filled($filters['status'] ?? null) || filled($filters['condition'] ?? null))
+                <a href="{{ route('admin.inventory.index') }}#units" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Hapus filter</a>
+            @endif
+        </div>
+    </form>
         <form method="POST" action="{{ route('admin.units.store') }}" class="mb-5 grid gap-3 sm:grid-cols-[1fr_1fr_2fr_auto]">
             @csrf
             <label class="text-sm font-medium">Master alat

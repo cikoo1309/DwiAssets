@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\InventoryController;
 use App\Http\Controllers\Admin\QrLabelController;
+use App\Http\Controllers\Admin\TransactionController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\AssetCatalogController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\LoanUnitLossController;
 use App\Http\Controllers\StaffLoanController;
 use App\Http\Controllers\StaffReportController;
 use App\Http\Controllers\StaffReturnController;
+use App\Http\Middleware\PreventSensitivePageCaching;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -26,7 +28,7 @@ Route::middleware('guest')->group(function () {
         ->name('login.store');
 });
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', PreventSensitivePageCaching::class])->group(function () {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 
     Route::get('/dashboard', function () {
@@ -88,6 +90,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
         Route::get('/qr-labels', [QrLabelController::class, 'index'])->name('qr-labels.index');
         Route::get('/qr-labels/cetak', [QrLabelController::class, 'printLabels'])->name('qr-labels.print');
+        Route::get('/transaksi', [TransactionController::class, 'index'])->name('transactions.index');
+        Route::get('/transaksi/peminjaman/{loan}', [TransactionController::class, 'showLoan'])->name('transactions.show');
+        Route::get('/transaksi/pengembalian/{returnBatch}', [TransactionController::class, 'showReturn'])->name('returns.show');
         Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
         Route::post('/categories', [InventoryController::class, 'storeCategory'])->name('categories.store');
         Route::patch('/categories/{category}', [InventoryController::class, 'updateCategory'])->name('categories.update');
