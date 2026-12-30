@@ -374,7 +374,7 @@ test('borrowers cannot view another borrowers loan', function () {
         ->assertNotFound();
 });
 
-test('borrower and staff workflow screens render with loan and return data', function () {
+test('borrower and staff workflow screens include QR scanning with manual fallback', function () {
     $borrower = User::factory()->create();
     $staff = User::factory()->petugas()->create();
     $asset = makeLoanAsset('Microphone');
@@ -391,16 +391,24 @@ test('borrower and staff workflow screens render with loan and return data', fun
     $this->actingAs($staff)
         ->get(route('staff.loans.index'))
         ->assertOk();
-    $this->get(route('staff.loans.show', $loan))->assertOk();
+    $this->get(route('staff.loans.show', $loan))
+        ->assertOk()
+        ->assertSee('data-qr-scanner');
     $this->post(route('staff.loans.approve', $loan), ['tokens' => [$unit->qr_token]]);
     $this->actingAs($borrower)->post(route('borrower.returns.store', $loan), ['tokens' => [$unit->qr_token]]);
+    $this->actingAs($borrower)->get(route('borrower.loans.show', $loan))
+        ->assertOk()
+        ->assertSee('data-qr-scanner')
+        ->assertSee('masukkan atau tempel token pada kolom di atas.');
     $returnBatch = ReturnBatch::query()->firstOrFail();
 
     $this->actingAs($staff)
         ->get(route('staff.returns.index'))
         ->assertOk()
         ->assertSee($unit->inventory_code);
-    $this->get(route('staff.returns.show', $returnBatch))->assertOk();
+    $this->get(route('staff.returns.show', $returnBatch))
+        ->assertOk()
+        ->assertSee('data-qr-scanner');
 });
 
 test('borrower cannot cancel or return another borrowers loan', function () {
@@ -421,4 +429,106 @@ test('borrower cannot cancel or return another borrowers loan', function () {
 
     expect($pendingLoan->fresh()->status)->toBe('diajukan')
         ->and(ReturnBatch::query()->where('loan_id', $activeLoan->id)->exists())->toBeFalse();
+});
+
+test('petugas and administrator can report borrowed units lost with reasons and audit history', function () {
+    $borrower = User::factory()->create();
+    $asset = makeLoanAsset('Laptop', 2);
+    $loan = makeActiveLoan($borrower, $asset['units']->all(), today()->addDays(2)->toDateString());
+    $loanUnits = LoanUnit::query()
+        ->whereIn('asset_unit_id', $asset['units']->modelKeys())
+        ->orderBy('asset_unit_id')
+        ->get()
+        ->keyBy('asset_unit_id');
+    $petugas = User::factory()->petugas()->create();
+    $admin = User::factory()->admin()->create();
+
+    $this->actingAs($petugas)
+        ->post(route('loan-units.lost.store', $loanUnits->get($asset['units'][0]->id)), [
+            'reason' => 'Tidak ditemukan setelah pemeriksaan ruang.',
+        ])
+        ->assertRedirect(route('loan-units.lost.index'));
+
+    $this->actingAs($admin)
+        ->post(route('loan-units.lost.store', $loanUnits->get($asset['units'][1]->id)), [
+            'reason' => 'Peminjam mengonfirmasi kehilangan unit.',
+        ])
+        ->assertRedirect(route('loan-units.lost.index'));
+
+    expect($loan->fresh()->status)->toBe('perlu_penyelesaian');
+
+    foreach ($asset['units'] as $unit) {
+        $loanUnit = $loanUnits->get($unit->id);
+
+        $this->assertDatabaseHas('loan_units', [
+            'id' => $loanUnit->id,
+            'status' => 'hilang',
+        ]);
+        $this->assertDatabaseHas('asset_units', [
+            'id' => $unit->id,
+            'condition' => 'hilang',
+            'status' => 'nonaktif',
+        ]);
+    }
+
+    $this->assertDatabaseHas('activity_logs', [
+        'actor_id' => $petugas->id,
+        'action' => 'unit.lost',
+        'entity_type' => 'LoanUnit',
+        'entity_id' => $loanUnits->get($asset['units'][0]->id)->id,
+        'description' => 'Unit '.$asset['units'][0]->inventory_code.' dinyatakan hilang dari peminjaman #'.$loan->id.'. Alasan: Tidak ditemukan setelah pemeriksaan ruang.',
+    ]);
+    $this->assertDatabaseHas('activity_logs', [
+        'actor_id' => $admin->id,
+        'action' => 'unit.lost',
+        'entity_type' => 'LoanUnit',
+        'entity_id' => $loanUnits->get($asset['units'][1]->id)->id,
+        'description' => 'Unit '.$asset['units'][1]->inventory_code.' dinyatakan hilang dari peminjaman #'.$loan->id.'. Alasan: Peminjam mengonfirmasi kehilangan unit.',
+    ]);
+});
+
+test('only administrators and petugas can open the lost-unit workflow', function () {
+    $this->actingAs(User::factory()->admin()->create())
+        ->get(route('loan-units.lost.index'))
+        ->assertOk();
+
+    $this->actingAs(User::factory()->petugas()->create())
+        ->get(route('loan-units.lost.index'))
+        ->assertOk();
+
+    $this->actingAs(User::factory()->create())
+        ->get(route('loan-units.lost.index'))
+        ->assertForbidden();
+});
+
+test('a pending return verification prevents a unit from being declared lost', function () {
+    $borrower = User::factory()->create();
+    $petugas = User::factory()->petugas()->create();
+    $asset = makeLoanAsset('Camera');
+    $loan = makeActiveLoan($borrower, $asset['units']->all(), today()->addDays(2)->toDateString());
+    $loanUnit = LoanUnit::query()->where('asset_unit_id', $asset['units'][0]->id)->firstOrFail();
+
+    $this->actingAs($petugas)
+        ->post(route('loan-units.lost.store', $loanUnit), ['reason' => ''])
+        ->assertSessionHasErrors('reason');
+
+    $this->actingAs($borrower)
+        ->post(route('borrower.returns.store', $loan), ['tokens' => [$asset['units'][0]->qr_token]])
+        ->assertRedirect();
+
+    $this->actingAs($petugas)
+        ->post(route('loan-units.lost.store', $loanUnit), [
+            'reason' => 'Unit tidak ditemukan saat proses pemeriksaan.',
+        ])
+        ->assertSessionHasErrors('reason');
+
+    $this->assertDatabaseHas('loan_units', [
+        'id' => $loanUnit->id,
+        'status' => 'menunggu_verifikasi',
+    ]);
+    $this->assertDatabaseHas('asset_units', [
+        'id' => $asset['units'][0]->id,
+        'condition' => 'baik',
+        'status' => 'dipinjam',
+    ]);
 });

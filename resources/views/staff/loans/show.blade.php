@@ -33,6 +33,7 @@
                 <p class="mt-2 text-sm leading-6 text-slate-600">Pindai semua unit yang diserahkan, satu QR token per baris. Jumlah dan jenis unit harus tepat sesuai pengajuan.</p>
                 <label for="handoff-tokens" class="mt-4 block text-sm font-semibold">QR token unit</label>
                 <textarea id="handoff-tokens" name="tokens" rows="6" required placeholder="Satu token QR per baris" class="mt-2 block w-full rounded-lg border-slate-300 font-mono text-sm focus:border-indigo-500 focus:ring-indigo-500"></textarea>
+                @include('components.qr-scanner', ['textareaId' => 'handoff-tokens'])
                 <button type="submit" class="mt-4 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">Konfirmasi serah terima</button>
             </form>
 

@@ -38,6 +38,7 @@
                 <p class="mt-2 text-sm leading-6 text-slate-600">Pindai ulang tepat semua unit dalam batch, satu QR token per baris. Pilih kondisi setiap unit.</p>
                 <label for="return-verify-tokens" class="mt-4 block text-sm font-semibold">QR token unit</label>
                 <textarea id="return-verify-tokens" name="tokens" rows="5" required placeholder="Satu token QR per baris" class="mt-2 block w-full rounded-lg border-slate-300 font-mono text-sm focus:border-indigo-500 focus:ring-indigo-500"></textarea>
+                @include('components.qr-scanner', ['textareaId' => 'return-verify-tokens'])
 
                 <fieldset class="mt-5 space-y-3">
                     <legend class="text-sm font-semibold">Kondisi unit</legend>

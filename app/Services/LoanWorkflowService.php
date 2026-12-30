@@ -598,6 +598,63 @@ class LoanWorkflowService
         });
     }
 
+    public function markUnitLost(LoanUnit $loanUnit, User $actor, string $reason): void
+    {
+        abort_unless($actor->status === 'aktif' && $actor->hasRole('admin', 'petugas'), 403);
+
+        if (trim($reason) === '') {
+            throw ValidationException::withMessages([
+                'reason' => 'Alasan kehilangan wajib diisi.',
+            ]);
+        }
+
+        if ($this->routineCaller->supportsStoredProcedures()) {
+            $this->routineCaller->call(
+                'CALL sp_tetapkan_unit_hilang(?, ?, ?, ?)',
+                [
+                    $loanUnit->getKey(),
+                    $actor->getKey(),
+                    $reason,
+                    now()->format('Y-m-d H:i:s'),
+                ],
+                'reason',
+            );
+
+            return;
+        }
+
+        DB::transaction(function () use ($loanUnit, $actor, $reason): void {
+            $loanId = LoanItem::query()->whereKey($loanUnit->loan_item_id)->value('loan_id');
+            $loan = Loan::query()->lockForUpdate()->findOrFail($loanId);
+            $lockedLoanUnit = LoanUnit::query()->lockForUpdate()->findOrFail($loanUnit->getKey());
+            $assetUnit = AssetUnit::query()->lockForUpdate()->findOrFail($lockedLoanUnit->asset_unit_id);
+
+            if (
+                ! in_array($loan->status, ['dipinjam', 'sebagian_dikembalikan', 'perlu_penyelesaian'], true)
+                || $lockedLoanUnit->status !== 'dipinjam'
+                || $assetUnit->status !== 'dipinjam'
+            ) {
+                throw ValidationException::withMessages([
+                    'reason' => 'Hanya unit yang masih berstatus dipinjam dapat ditetapkan hilang.',
+                ]);
+            }
+
+            $lockedLoanUnit->update(['status' => 'hilang']);
+            $assetUnit->update([
+                'condition' => 'hilang',
+                'status' => 'nonaktif',
+            ]);
+
+            $this->refreshLoanStatus($loan);
+            $this->recordWorkflowActivity(
+                $actor,
+                'unit.lost',
+                $lockedLoanUnit,
+                'Unit '.$assetUnit->inventory_code.' dinyatakan hilang dari peminjaman #'.$loan->getKey().'. Alasan: '.$reason,
+            );
+        });
+    }
+
     private function refreshLoanStatus(Loan $loan): void
     {
         $loanUnits = LoanUnit::query()

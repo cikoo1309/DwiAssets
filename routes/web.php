@@ -2,12 +2,14 @@
 
 use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\InventoryController;
+use App\Http\Controllers\Admin\QrLabelController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\AssetCatalogController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\BorrowerLoanController;
 use App\Http\Controllers\BorrowerReturnController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\LoanUnitLossController;
 use App\Http\Controllers\StaffLoanController;
 use App\Http\Controllers\StaffReportController;
 use App\Http\Controllers\StaffReturnController;
@@ -47,6 +49,13 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/alat', [AssetCatalogController::class, 'index'])->name('assets.index');
 
+    Route::get('/unit-hilang', [LoanUnitLossController::class, 'index'])
+        ->middleware('role:admin,petugas')
+        ->name('loan-units.lost.index');
+    Route::post('/unit-hilang/{loanUnit}', [LoanUnitLossController::class, 'store'])
+        ->middleware('role:admin,petugas')
+        ->name('loan-units.lost.store');
+
     Route::prefix('peminjam')->name('borrower.')->middleware('role:peminjam')->group(function () {
         Route::get('/peminjaman', [BorrowerLoanController::class, 'index'])->name('loans.index');
         Route::get('/peminjaman/create', [BorrowerLoanController::class, 'create'])->name('loans.create');
@@ -77,6 +86,8 @@ Route::middleware('auth')->group(function () {
         Route::patch('/users/{user}/activate', [UserController::class, 'activate'])->name('users.activate');
 
         Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
+        Route::get('/qr-labels', [QrLabelController::class, 'index'])->name('qr-labels.index');
+        Route::get('/qr-labels/cetak', [QrLabelController::class, 'printLabels'])->name('qr-labels.print');
         Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
         Route::post('/categories', [InventoryController::class, 'storeCategory'])->name('categories.store');
         Route::patch('/categories/{category}', [InventoryController::class, 'updateCategory'])->name('categories.update');

@@ -54,6 +54,7 @@
                 @csrf
                 <label for="return-tokens" class="block text-sm font-semibold">QR token unit</label>
                 <textarea id="return-tokens" name="tokens" rows="4" required placeholder="Satu token QR per baris" class="block w-full rounded-lg border-slate-300 font-mono text-sm focus:border-indigo-500 focus:ring-indigo-500"></textarea>
+                @include('components.qr-scanner', ['textareaId' => 'return-tokens'])
                 <button type="submit" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">Kirim pengembalian</button>
             </form>
         </section>

@@ -41,8 +41,10 @@ Run `php artisan schedule:work` in a separate local terminal so requests not han
 - Partial borrower returns and staff QR-token re-verification, condition recording, and late-fee snapshots.
 - Petugas transaction monitoring, date/status/borrower/asset filters, print-ready reports, and per-unit return history.
 - Administrator audit-log viewing with newest-first pagination.
-- QR tokens can currently be entered or pasted one per line; camera scanning and QR image rendering are not implemented yet.
-- MySQL-only migrations install stock/late-fee functions, loan/return audit triggers, and stored procedures for handoff, return processing, and administrative unit correction. Loan request creation, cancellation, and expiry still use Laravel transactions; the lost-unit exception procedure remains.
+- Admin QR labels with opaque-token SVG codes, single/bulk printing, and readable inventory codes.
+- User-started camera scanning on handoff and both return steps, with scan deduplication and manual token entry fallback.
+- Petugas/Admin lost-unit exception processing with reason, audit history, and loan status reconciliation.
+- MySQL-only migrations install stock/late-fee functions, loan/return audit triggers, and stored procedures for handoff, return processing, administrative unit correction, and lost-unit exceptions. Loan request creation, cancellation, and expiry still use Laravel transactions.
 
 The automated suite uses SQLite, so it verifies the Laravel transaction path but does not execute MySQL routines. Validate the MySQL migration and procedures against a dedicated test database before deploying; the local MySQL database was not changed during implementation.
 
@@ -51,5 +53,5 @@ The automated suite uses SQLite, so it verifies the Laravel transaction path but
 Run the focused feature tests with:
 
 ```sh
-php artisan test --compact tests/Feature/AuthAndDashboardTest.php tests/Feature/AssetCatalogTest.php tests/Feature/LoanWorkflowTest.php tests/Feature/StaffReportTest.php tests/Feature/Admin/ActivityLogTest.php
+php artisan test --compact tests/Feature/Admin/QrLabelTest.php tests/Feature/LoanWorkflowTest.php
 ```
