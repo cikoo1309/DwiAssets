@@ -215,6 +215,11 @@ return new class extends Migration
                 DECLARE v_mismatched_asset_count INT UNSIGNED DEFAULT 0;
                 DECLARE v_extra_asset_count INT UNSIGNED DEFAULT 0;
                 DECLARE v_index INT UNSIGNED DEFAULT 0;
+                DECLARE v_current_token VARCHAR(64);
+                DECLARE v_current_unit_status VARCHAR(16);
+                DECLARE v_current_condition VARCHAR(16);
+                DECLARE v_asset_active BOOLEAN;
+                DECLARE v_category_active BOOLEAN;
 
                 DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_loan_found = FALSE;
                 DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -284,10 +289,6 @@ return new class extends Migration
                     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DWI:QR unit tidak boleh kosong atau duplikat.';
                 END IF;
 
-                UPDATE asset_units
-                SET updated_at = updated_at
-                WHERE qr_token IN (SELECT qr_token FROM tmp_dwi_scanned_tokens);
-
                 SELECT COUNT(*)
                 INTO v_found_unit_count
                 FROM asset_units
@@ -297,16 +298,38 @@ return new class extends Migration
                     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DWI:Satu atau beberapa QR tidak terdaftar.';
                 END IF;
 
-                SELECT COUNT(*)
-                INTO v_invalid_unit_count
-                FROM asset_units
-                INNER JOIN tmp_dwi_scanned_tokens ON tmp_dwi_scanned_tokens.qr_token = asset_units.qr_token
-                INNER JOIN assets ON assets.id = asset_units.asset_id
-                INNER JOIN categories ON categories.id = assets.category_id
-                WHERE asset_units.status <> 'tersedia'
-                   OR asset_units.`condition` <> 'baik'
-                   OR assets.active = FALSE
-                   OR categories.active = FALSE;
+                SET v_index = 0;
+
+                WHILE v_index < v_token_count DO
+                    SET v_loan_found = TRUE;
+
+                    SELECT qr_token
+                    INTO v_current_token
+                    FROM tmp_dwi_scanned_tokens
+                    ORDER BY qr_token
+                    LIMIT v_index, 1;
+
+                    SELECT asset_units.status, asset_units.`condition`, assets.active, categories.active
+                    INTO v_current_unit_status, v_current_condition, v_asset_active, v_category_active
+                    FROM asset_units
+                    INNER JOIN assets ON assets.id = asset_units.asset_id
+                    INNER JOIN categories ON categories.id = assets.category_id
+                    WHERE asset_units.qr_token = v_current_token
+                    FOR UPDATE;
+
+                    IF NOT v_loan_found THEN
+                        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DWI:Satu atau beberapa QR tidak terdaftar.';
+                    END IF;
+
+                    IF v_current_unit_status <> 'tersedia'
+                       OR v_current_condition <> 'baik'
+                       OR NOT v_asset_active
+                       OR NOT v_category_active THEN
+                        SET v_invalid_unit_count = v_invalid_unit_count + 1;
+                    END IF;
+
+                    SET v_index = v_index + 1;
+                END WHILE;
 
                 IF v_invalid_unit_count > 0 THEN
                     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DWI:Unit tidak aktif, tidak tersedia, atau kondisinya bukan baik.';

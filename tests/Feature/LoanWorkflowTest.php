@@ -11,10 +11,15 @@ use App\Models\ReturnBatch;
 use App\Models\ReturnItem;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Str;
 
-uses(LazilyRefreshDatabase::class);
+$databaseTestTrait = in_array(env('DB_CONNECTION'), ['mysql', 'mariadb'], true)
+    ? DatabaseMigrations::class
+    : LazilyRefreshDatabase::class;
+
+uses($databaseTestTrait);
 
 /**
  * @return array{asset: Asset, units: Collection<int, AssetUnit>}
@@ -259,6 +264,21 @@ test('borrower can request one partial return without making the unit available'
         ->and($unit->fresh()->status)->toBe('dipinjam');
 });
 
+test('borrower return request rejects an unknown qr without changing transaction state', function () {
+    $borrower = User::factory()->create();
+    $asset = makeLoanAsset('Keyboard');
+    $loan = makeActiveLoan($borrower, $asset['units']->all(), today()->addDay()->toDateString());
+    $unit = $asset['units']->firstOrFail();
+
+    $this->actingAs($borrower)
+        ->post(route('borrower.returns.store', $loan), ['tokens' => [(string) Str::uuid()]])
+        ->assertSessionHasErrors('tokens');
+
+    expect(ReturnBatch::query()->where('loan_id', $loan->id)->exists())->toBeFalse()
+        ->and(LoanUnit::query()->where('asset_unit_id', $unit->id)->value('status'))->toBe('dipinjam')
+        ->and($unit->fresh()->status)->toBe('dipinjam');
+});
+
 test('staff must scan the exact return batch before confirming conditions', function () {
     $borrower = User::factory()->create();
     $staff = User::factory()->petugas()->create();
@@ -356,6 +376,9 @@ test('rejected return batch restores loan-unit state and preserves the inventory
     $this->actingAs($staff)
         ->post(route('staff.returns.reject', $returnBatch), ['reason' => 'Unit tidak diserahkan'])
         ->assertRedirect(route('staff.returns.show', $returnBatch));
+
+    $this->post(route('staff.returns.reject', $returnBatch), ['reason' => 'Percobaan kedua'])
+        ->assertSessionHasErrors('reason');
 
     expect($returnBatch->fresh()->status)->toBe('ditolak')
         ->and($returnBatch->fresh()->rejection_reason)->toBe('Unit tidak diserahkan')

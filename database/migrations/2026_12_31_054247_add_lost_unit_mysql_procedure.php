@@ -11,6 +11,8 @@ return new class extends Migration
             return;
         }
 
+        DB::unprepared('DROP PROCEDURE IF EXISTS sp_tetapkan_unit_hilang');
+
         DB::unprepared(<<<'SQL'
             CREATE PROCEDURE sp_tetapkan_unit_hilang(
                 IN p_loan_unit_id BIGINT UNSIGNED,
