@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Admin\InventoryController;
+use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\AssetCatalogController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\DashboardController;
@@ -38,4 +40,20 @@ Route::middleware('auth')->group(function () {
         ->name('dashboard.peminjam');
 
     Route::get('/alat', [AssetCatalogController::class, 'index'])->name('assets.index');
+
+    Route::prefix('admin')->name('admin.')->middleware('role:admin')->group(function () {
+        Route::get('/users', [UserController::class, 'index'])->name('users.index');
+        Route::post('/users', [UserController::class, 'store'])->name('users.store');
+        Route::patch('/users/{user}', [UserController::class, 'update'])->name('users.update');
+        Route::patch('/users/{user}/deactivate', [UserController::class, 'deactivate'])->name('users.deactivate');
+        Route::patch('/users/{user}/activate', [UserController::class, 'activate'])->name('users.activate');
+
+        Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
+        Route::post('/categories', [InventoryController::class, 'storeCategory'])->name('categories.store');
+        Route::patch('/categories/{category}', [InventoryController::class, 'updateCategory'])->name('categories.update');
+        Route::post('/assets', [InventoryController::class, 'storeAsset'])->name('assets.store');
+        Route::patch('/assets/{asset}', [InventoryController::class, 'updateAsset'])->name('assets.update');
+        Route::post('/units', [InventoryController::class, 'storeUnit'])->name('units.store');
+        Route::patch('/units/{unit}', [InventoryController::class, 'updateUnit'])->name('units.update');
+    });
 });

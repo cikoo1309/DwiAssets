@@ -27,7 +27,7 @@ class UserFactory extends Factory
         return [
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
-            'username' => fake()->unique()->userName(),
+            'username' => 'user-'.Str::uuid(),
             'role' => User::ROLE_PEMINJAM,
             'status' => 'aktif',
             'email_verified_at' => now(),

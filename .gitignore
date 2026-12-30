@@ -26,3 +26,15 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 PRD-DwiAssets-v1.1.md
+
+# AI Agent files
+AGENTS.md
+CLAUDE.md
+opencode.json
+.opencode/
+.agents/
+.ai/
+.cursor/
+.vscode/
+.codex/
+.zed/

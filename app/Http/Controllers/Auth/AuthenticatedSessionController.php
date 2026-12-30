@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\LoginRequest;
-use App\Models\ActivityLog;
+use App\Services\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -22,7 +22,7 @@ class AuthenticatedSessionController extends Controller
         return view('auth.login');
     }
 
-    public function store(LoginRequest $request): RedirectResponse
+    public function store(LoginRequest $request, ActivityLogger $activityLogger): RedirectResponse
     {
         $credentials = $request->safe()->only(['username', 'password']) + ['status' => 'aktif'];
 
@@ -34,30 +34,16 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        ActivityLog::create([
-            'actor_id' => Auth::id(),
-            'action' => 'login',
-            'entity_type' => 'user',
-            'entity_id' => Auth::id(),
-            'description' => 'Pengguna berhasil masuk.',
-            'occurred_at' => now(),
-        ]);
+        $activityLogger->record($request->user(), 'login', $request->user(), 'Pengguna berhasil masuk.');
 
         return redirect()->intended(route('dashboard'));
     }
 
-    public function destroy(Request $request): RedirectResponse
+    public function destroy(Request $request, ActivityLogger $activityLogger): RedirectResponse
     {
         $user = $request->user();
 
-        ActivityLog::create([
-            'actor_id' => $user->getKey(),
-            'action' => 'logout',
-            'entity_type' => 'user',
-            'entity_id' => $user->getKey(),
-            'description' => 'Pengguna keluar.',
-            'occurred_at' => now(),
-        ]);
+        $activityLogger->record($user, 'logout', $user, 'Pengguna keluar.');
 
         Auth::logout();
         $request->session()->invalidate();

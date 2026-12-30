@@ -31,6 +31,8 @@ The database seeder creates the administrator only when all three initial-admin 
 
 - Login/logout with session regeneration, login throttling, and activity records.
 - Admin, Petugas, and Peminjam role checks enforced on the server.
+- Admin user management with role assignment, activation controls, and audit records.
+- Admin inventory management for categories, asset types, and physical units.
 - Unit-first categories, assets, and inventory with opaque QR tokens.
 - Loan, per-unit handoff, partial-return batch, return-item, and activity-log schema.
 - Availability catalog showing only active assets and counting units that are both `tersedia` and `baik`.

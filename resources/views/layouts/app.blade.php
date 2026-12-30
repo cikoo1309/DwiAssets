@@ -1,6 +1,3 @@
-<div>
-    <!-- Smile, breathe, and go slowly. - Thich Nhat Hanh -->
-</div>
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -25,6 +22,10 @@
                 <nav class="flex flex-wrap items-center gap-3 text-sm" aria-label="Navigasi utama">
                     <a href="{{ route('dashboard') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Dashboard</a>
                     <a href="{{ route('assets.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Katalog alat</a>
+                    @if (auth()->user()->role === 'admin')
+                        <a href="{{ route('admin.inventory.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Inventaris</a>
+                        <a href="{{ route('admin.users.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Pengguna</a>
+                    @endif
                     <span class="hidden text-slate-300 sm:inline" aria-hidden="true">|</span>
                     <span class="text-slate-600">{{ auth()->user()->name }}</span>
                     <form method="POST" action="{{ route('logout') }}">
@@ -40,6 +41,16 @@
         @if (session('status'))
             <div class="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">
                 {{ session('status') }}
+            </div>
+        @endif
+        @if ($errors->any())
+            <div class="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
+                <p class="font-semibold">Periksa kembali data yang dimasukkan.</p>
+                <ul class="mt-1 list-inside list-disc">
+                    @foreach ($errors->all() as $error)
+                        <li>{{ $error }}</li>
+                    @endforeach
+                </ul>
             </div>
         @endif
         @yield('content')
