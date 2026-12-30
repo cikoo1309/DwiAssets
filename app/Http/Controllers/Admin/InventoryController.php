@@ -7,6 +7,7 @@ use App\Models\Asset;
 use App\Models\AssetUnit;
 use App\Models\Category;
 use App\Services\ActivityLogger;
+use App\Services\MySqlRoutineCaller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -131,6 +132,7 @@ class InventoryController extends Controller
         Request $request,
         AssetUnit $unit,
         ActivityLogger $activityLogger,
+        MySqlRoutineCaller $routineCaller,
     ): RedirectResponse {
         $validated = $request->validate([
             'condition' => ['required', Rule::in(['baik', 'rusak', 'hilang'])],
@@ -138,32 +140,47 @@ class InventoryController extends Controller
             'notes' => ['nullable', 'string'],
         ]);
 
-        DB::transaction(function () use ($unit, $validated, $request, $activityLogger): void {
-            $lockedUnit = AssetUnit::query()->lockForUpdate()->findOrFail($unit->getKey());
-            $hasActiveLoan = $lockedUnit->status === 'dipinjam'
-                || $lockedUnit->loanUnits()->whereIn('status', ['dipinjam', 'menunggu_verifikasi'])->exists();
+        if ($routineCaller->supportsStoredProcedures()) {
+            $routineCaller->call(
+                'CALL sp_koreksi_unit(?, ?, ?, ?, ?, ?)',
+                [
+                    $unit->getKey(),
+                    $request->user()->getKey(),
+                    $validated['condition'],
+                    $validated['status'],
+                    $validated['notes'] ?? null,
+                    now()->format('Y-m-d H:i:s'),
+                ],
+                'status',
+            );
+        } else {
+            DB::transaction(function () use ($unit, $validated, $request, $activityLogger): void {
+                $lockedUnit = AssetUnit::query()->lockForUpdate()->findOrFail($unit->getKey());
+                $hasActiveLoan = $lockedUnit->status === 'dipinjam'
+                    || $lockedUnit->loanUnits()->whereIn('status', ['dipinjam', 'menunggu_verifikasi'])->exists();
 
-            if ($hasActiveLoan) {
-                throw ValidationException::withMessages([
-                    'status' => 'Unit yang masih terkait peminjaman aktif tidak dapat dikoreksi.',
-                ]);
-            }
+                if ($hasActiveLoan) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Unit yang masih terkait peminjaman aktif tidak dapat dikoreksi.',
+                    ]);
+                }
 
-            if ($validated['condition'] !== 'baik' && $validated['status'] !== 'nonaktif') {
-                throw ValidationException::withMessages([
-                    'status' => 'Unit rusak atau hilang harus berstatus nonaktif.',
-                ]);
-            }
+                if ($validated['condition'] !== 'baik' && $validated['status'] !== 'nonaktif') {
+                    throw ValidationException::withMessages([
+                        'status' => 'Unit rusak atau hilang harus berstatus nonaktif.',
+                    ]);
+                }
 
-            if ($validated['condition'] === 'hilang' && blank($validated['notes'] ?? null)) {
-                throw ValidationException::withMessages([
-                    'notes' => 'Alasan atau catatan wajib diisi untuk unit yang dinyatakan hilang.',
-                ]);
-            }
+                if ($validated['condition'] === 'hilang' && blank($validated['notes'] ?? null)) {
+                    throw ValidationException::withMessages([
+                        'notes' => 'Alasan atau catatan wajib diisi untuk unit yang dinyatakan hilang.',
+                    ]);
+                }
 
-            $lockedUnit->update($validated);
-            $activityLogger->record($request->user(), 'unit.updated', $lockedUnit, 'Kondisi atau status unit diperbarui.');
-        });
+                $lockedUnit->update($validated);
+                $activityLogger->record($request->user(), 'unit.updated', $lockedUnit, 'Kondisi atau status unit diperbarui.');
+            });
+        }
 
         return to_route('admin.inventory.index')->with('status', 'Unit inventaris berhasil diperbarui.');
     }

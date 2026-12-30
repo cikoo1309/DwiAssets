@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\InventoryController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\AssetCatalogController;
@@ -8,6 +9,7 @@ use App\Http\Controllers\BorrowerLoanController;
 use App\Http\Controllers\BorrowerReturnController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\StaffLoanController;
+use App\Http\Controllers\StaffReportController;
 use App\Http\Controllers\StaffReturnController;
 use Illuminate\Support\Facades\Route;
 
@@ -64,6 +66,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/pengembalian/{returnBatch}', [StaffReturnController::class, 'show'])->name('returns.show');
         Route::post('/pengembalian/{returnBatch}/verifikasi', [StaffReturnController::class, 'verify'])->name('returns.verify');
         Route::post('/pengembalian/{returnBatch}/tolak', [StaffReturnController::class, 'reject'])->name('returns.reject');
+        Route::get('/laporan', [StaffReportController::class, 'index'])->name('reports.index');
     });
 
     Route::prefix('admin')->name('admin.')->middleware('role:admin')->group(function () {
@@ -74,6 +77,7 @@ Route::middleware('auth')->group(function () {
         Route::patch('/users/{user}/activate', [UserController::class, 'activate'])->name('users.activate');
 
         Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
+        Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
         Route::post('/categories', [InventoryController::class, 'storeCategory'])->name('categories.store');
         Route::patch('/categories/{category}', [InventoryController::class, 'updateCategory'])->name('categories.update');
         Route::post('/assets', [InventoryController::class, 'storeAsset'])->name('assets.store');

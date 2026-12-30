@@ -11,12 +11,16 @@ use App\Models\ReturnBatch;
 use App\Models\ReturnItem;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class LoanWorkflowService
 {
-    public function __construct(private ActivityLogger $activityLogger) {}
+    public function __construct(
+        private ActivityLogger $activityLogger,
+        private MySqlRoutineCaller $routineCaller,
+    ) {}
 
     /**
      * @param  array<int|string, int|string|null>  $items
@@ -77,7 +81,7 @@ class LoanWorkflowService
                 ]);
             }
 
-            $this->activityLogger->record($borrower, 'loan.requested', $loan, 'Pengajuan peminjaman dibuat.');
+            $this->recordWorkflowActivity($borrower, 'loan.requested', $loan, 'Pengajuan peminjaman dibuat.');
 
             return $loan;
         });
@@ -88,6 +92,21 @@ class LoanWorkflowService
      */
     public function handoffLoan(Loan $loan, User $staff, array $qrTokens): bool
     {
+        if ($this->routineCaller->supportsStoredProcedures()) {
+            $this->routineCaller->call(
+                'CALL sp_setujui_peminjaman(?, ?, ?, ?)',
+                [
+                    $loan->getKey(),
+                    $staff->getKey(),
+                    json_encode(array_values($qrTokens), JSON_THROW_ON_ERROR),
+                    now()->format('Y-m-d H:i:s'),
+                ],
+                'tokens',
+            );
+
+            return Loan::query()->findOrFail($loan->getKey())->status !== 'kedaluwarsa';
+        }
+
         $expired = false;
 
         DB::transaction(function () use ($loan, $staff, $qrTokens, &$expired): void {
@@ -106,7 +125,7 @@ class LoanWorkflowService
                 || $lockedLoan->due_date->toDateString() < $now->toDateString()
             ) {
                 $lockedLoan->update(['status' => 'kedaluwarsa']);
-                $this->activityLogger->record($staff, 'loan.expired', $lockedLoan, 'Pengajuan melewati batas serah terima hari yang sama.');
+                $this->recordWorkflowActivity($staff, 'loan.expired', $lockedLoan, 'Pengajuan melewati batas serah terima hari yang sama.');
                 $expired = true;
 
                 return;
@@ -185,7 +204,7 @@ class LoanWorkflowService
                 'approved_at' => $now,
             ]);
 
-            $this->activityLogger->record($staff, 'loan.handed_over', $lockedLoan, 'Unit diserahkan kepada peminjam.');
+            $this->recordWorkflowActivity($staff, 'loan.handed_over', $lockedLoan, 'Unit diserahkan kepada peminjam.');
         });
 
         return ! $expired;
@@ -193,6 +212,16 @@ class LoanWorkflowService
 
     public function rejectLoan(Loan $loan, User $staff, string $reason): bool
     {
+        if ($this->routineCaller->supportsStoredProcedures()) {
+            $this->routineCaller->call(
+                'CALL sp_tolak_peminjaman(?, ?, ?, ?)',
+                [$loan->getKey(), $staff->getKey(), $reason, now()->format('Y-m-d H:i:s')],
+                'reason',
+            );
+
+            return Loan::query()->findOrFail($loan->getKey())->status !== 'kedaluwarsa';
+        }
+
         $expired = false;
 
         DB::transaction(function () use ($loan, $staff, $reason, &$expired): void {
@@ -206,7 +235,7 @@ class LoanWorkflowService
 
             if ($lockedLoan->requested_at->toDateString() !== today()->toDateString()) {
                 $lockedLoan->update(['status' => 'kedaluwarsa']);
-                $this->activityLogger->record($staff, 'loan.expired', $lockedLoan, 'Pengajuan melewati batas serah terima hari yang sama.');
+                $this->recordWorkflowActivity($staff, 'loan.expired', $lockedLoan, 'Pengajuan melewati batas serah terima hari yang sama.');
                 $expired = true;
 
                 return;
@@ -218,7 +247,7 @@ class LoanWorkflowService
                 'rejection_reason' => $reason,
             ]);
 
-            $this->activityLogger->record($staff, 'loan.rejected', $lockedLoan, 'Pengajuan peminjaman ditolak.');
+            $this->recordWorkflowActivity($staff, 'loan.rejected', $lockedLoan, 'Pengajuan peminjaman ditolak.');
         });
 
         return ! $expired;
@@ -240,7 +269,7 @@ class LoanWorkflowService
             }
 
             $lockedLoan->update(['status' => 'dibatalkan']);
-            $this->activityLogger->record($borrower, 'loan.cancelled', $lockedLoan, 'Peminjam membatalkan pengajuan sebelum serah terima.');
+            $this->recordWorkflowActivity($borrower, 'loan.cancelled', $lockedLoan, 'Peminjam membatalkan pengajuan sebelum serah terima.');
         });
     }
 
@@ -267,7 +296,7 @@ class LoanWorkflowService
                         }
 
                         $loan->update(['status' => 'kedaluwarsa']);
-                        $this->activityLogger->record(null, 'loan.expired', $loan, 'Pengajuan melewati batas serah terima hari yang sama.');
+                        $this->recordWorkflowActivity(null, 'loan.expired', $loan, 'Pengajuan melewati batas serah terima hari yang sama.');
 
                         return true;
                     });
@@ -288,6 +317,25 @@ class LoanWorkflowService
     {
         if ((int) $loan->borrower_id !== (int) $borrower->getKey()) {
             abort(404);
+        }
+
+        if ($this->routineCaller->supportsStoredProcedures()) {
+            $connection = DB::connection();
+            $connection->statement('SET @dwi_return_id = NULL');
+            $this->routineCaller->call(
+                'CALL sp_ajukan_pengembalian(?, ?, ?, ?, @dwi_return_id)',
+                [
+                    $loan->getKey(),
+                    $borrower->getKey(),
+                    json_encode(array_values($qrTokens), JSON_THROW_ON_ERROR),
+                    now()->format('Y-m-d H:i:s'),
+                ],
+                'tokens',
+            );
+
+            $returnId = $connection->selectOne('SELECT @dwi_return_id AS id')->id;
+
+            return ReturnBatch::query()->findOrFail($returnId);
         }
 
         return DB::transaction(function () use ($loan, $borrower, $qrTokens): ReturnBatch {
@@ -359,7 +407,7 @@ class LoanWorkflowService
                 $loanUnit->update(['status' => 'menunggu_verifikasi']);
             }
 
-            $this->activityLogger->record($borrower, 'return.requested', $returnBatch, 'Peminjam mengajukan pengembalian unit.');
+            $this->recordWorkflowActivity($borrower, 'return.requested', $returnBatch, 'Peminjam mengajukan pengembalian unit.');
 
             return $returnBatch;
         });
@@ -375,6 +423,34 @@ class LoanWorkflowService
         array $qrTokens,
         array $conditions,
     ): void {
+        if ($this->routineCaller->supportsStoredProcedures()) {
+            $procedureConditions = collect($conditions)
+                ->map(fn (string $condition, int|string $returnItemId) => [
+                    'return_item_id' => (int) $returnItemId,
+                    'returned_condition' => $condition,
+                ])
+                ->values()
+                ->all();
+
+            $this->routineCaller->call(
+                'CALL sp_proses_pengembalian(?, ?, ?, ?, ?)',
+                [
+                    $returnBatch->getKey(),
+                    $staff->getKey(),
+                    json_encode(array_values($qrTokens), JSON_THROW_ON_ERROR),
+                    json_encode((object) collect($procedureConditions)
+                        ->mapWithKeys(fn (array $condition) => [
+                            $condition['return_item_id'] => $condition['returned_condition'],
+                        ])
+                        ->all(), JSON_THROW_ON_ERROR),
+                    now()->format('Y-m-d H:i:s'),
+                ],
+                'tokens',
+            );
+
+            return;
+        }
+
         DB::transaction(function () use ($returnBatch, $staff, $qrTokens, $conditions): void {
             $loan = Loan::query()->lockForUpdate()->findOrFail($returnBatch->loan_id);
             $lockedBatch = ReturnBatch::query()->lockForUpdate()->findOrFail($returnBatch->getKey());
@@ -467,12 +543,22 @@ class LoanWorkflowService
             ]);
 
             $this->refreshLoanStatus($loan);
-            $this->activityLogger->record($staff, 'return.verified', $lockedBatch, 'Batch pengembalian diverifikasi.');
+            $this->recordWorkflowActivity($staff, 'return.verified', $lockedBatch, 'Batch pengembalian diverifikasi.');
         });
     }
 
     public function rejectReturn(ReturnBatch $returnBatch, User $staff, string $reason): void
     {
+        if ($this->routineCaller->supportsStoredProcedures()) {
+            $this->routineCaller->call(
+                'CALL sp_tolak_pengembalian(?, ?, ?, ?)',
+                [$returnBatch->getKey(), $staff->getKey(), $reason, now()->format('Y-m-d H:i:s')],
+                'reason',
+            );
+
+            return;
+        }
+
         DB::transaction(function () use ($returnBatch, $staff, $reason): void {
             $loan = Loan::query()->lockForUpdate()->findOrFail($returnBatch->loan_id);
             $lockedBatch = ReturnBatch::query()->lockForUpdate()->findOrFail($returnBatch->getKey());
@@ -508,7 +594,7 @@ class LoanWorkflowService
             ]);
 
             $this->refreshLoanStatus($loan);
-            $this->activityLogger->record($staff, 'return.rejected', $lockedBatch, 'Batch pengembalian ditolak.');
+            $this->recordWorkflowActivity($staff, 'return.rejected', $lockedBatch, 'Batch pengembalian ditolak.');
         });
     }
 
@@ -528,5 +614,14 @@ class LoanWorkflowService
         };
 
         $loan->update(['status' => $status]);
+    }
+
+    private function recordWorkflowActivity(?User $actor, string $action, Model $entity, string $description): void
+    {
+        if ($this->routineCaller->supportsStoredProcedures()) {
+            return;
+        }
+
+        $this->activityLogger->record($actor, $action, $entity, $description);
     }
 }
