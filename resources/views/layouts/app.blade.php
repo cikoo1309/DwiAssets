@@ -30,6 +30,7 @@
                         <a href="{{ route('admin.users.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Pengguna</a>
                         <a href="{{ route('admin.activity-logs.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Audit log</a>
                     @elseif (auth()->user()->role === 'petugas')
+                        <a href="{{ route('staff.confirmations.create') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Scan transaksi</a>
                         <a href="{{ route('staff.loans.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Pengajuan</a>
                         <a href="{{ route('staff.returns.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Pengembalian</a>
                         <a href="{{ route('staff.reports.index') }}" class="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">Laporan</a>

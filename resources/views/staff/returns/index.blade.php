@@ -11,15 +11,15 @@
 
     <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         @forelse ($returnBatches as $returnBatch)
-            <a href="{{ route('staff.returns.show', $returnBatch) }}" class="block border-b border-slate-100 p-5 last:border-0 hover:bg-slate-50">
+            <a href="{{ route('staff.confirmations.create') }}" class="block border-b border-slate-100 p-5 last:border-0 hover:bg-slate-50">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                        <p class="font-semibold">Batch #{{ $returnBatch->id }} · {{ $returnBatch->loan->borrower->name }}</p>
-                        <p class="mt-1 text-sm text-slate-500">{{ $returnBatch->items->map(fn ($item) => $item->loanUnit->assetUnit->inventory_code)->join(', ') }}</p>
+                        <p class="font-semibold">Pengembalian menunggu QR peminjam</p>
+                        <p class="mt-1 text-sm text-slate-500">Diajukan {{ $returnBatch->requested_at->format('d M Y H:i') }}</p>
                     </div>
                     <span class="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">Menunggu verifikasi</span>
                 </div>
-                <p class="mt-3 text-xs text-slate-500">{{ $returnBatch->requested_at->format('d M Y H:i') }} · Peminjaman #{{ $returnBatch->loan_id }}</p>
+                <p class="mt-3 text-xs font-semibold text-indigo-700">Pindai QR atau masukkan kode alternatif</p>
             </a>
         @empty
             <p class="p-8 text-center text-sm text-slate-500">Tidak ada pengembalian yang menunggu verifikasi.</p>

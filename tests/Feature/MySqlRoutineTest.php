@@ -9,6 +9,7 @@ use App\Models\LoanItem;
 use App\Models\LoanUnit;
 use App\Models\ReturnBatch;
 use App\Models\User;
+use App\Services\TransactionConfirmationService;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -299,13 +300,20 @@ test('MySQL loan rejection procedure records the decision and rejects a second a
         'due_date' => today()->addDay(),
         'status' => 'diajukan',
     ]);
+    $confirmation = app(TransactionConfirmationService::class)->ensureForLoan($loan);
 
     $this->actingAs($staff)
-        ->post(route('staff.loans.reject', $loan), ['reason' => 'Jadwal laboratorium penuh'])
+        ->post(route('staff.confirmations.store'), [
+            'type' => 'loan',
+            'qr_token' => $confirmation->qr_token,
+        ])
+        ->assertRedirect(route('staff.loans.show', $loan));
+
+    $this->post(route('staff.loans.reject', $loan), ['reason' => 'Jadwal laboratorium penuh'])
         ->assertRedirect(route('staff.loans.show', $loan));
 
     $this->post(route('staff.loans.reject', $loan), ['reason' => 'Percobaan kedua'])
-        ->assertSessionHasErrors('reason');
+        ->assertForbidden();
 
     expect($loan->fresh()->status)->toBe('ditolak')
         ->and($loan->fresh()->rejection_reason)->toBe('Jadwal laboratorium penuh')

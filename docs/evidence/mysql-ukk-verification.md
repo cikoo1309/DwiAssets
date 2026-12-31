@@ -1,5 +1,30 @@
 # DwiAssets MySQL and UKK Verification
 
+## Transaction QR revision status
+
+The transaction-specific borrower QR and six-digit fallback workflow was added after the historical MySQL/performance runs documented below. Those prior MySQL suite counts and benchmark timings do **not** verify the revised workflow and must not be presented as current results. The MySQL suite, concurrency test, and performance benchmark have not yet been rerun for this revision.
+
+Current verification performed for the QR revision:
+
+- `php artisan test --compact tests/Feature/LoanWorkflowTest.php` — passed **23 tests and 169 assertions** against the SQLite `:memory:` test database.
+- The test file covers loan and return credential issuance/display, Staff fallback-code lookup, invalid-code rate limiting, QR expiry renewal, type mismatch rejection, borrower denial, and existing partial-return behavior.
+- `php artisan test --compact` — passed **54 tests and 299 assertions**, with **5 MySQL-only tests skipped** by the configured SQLite `:memory:` test database.
+- `vendor/bin/pint --dirty --format agent` and `npm run build` passed. Vite emitted only the existing optional `fontaine` package notice.
+- Full MySQL suite against `dwiassets_test` — passed **59 tests and 337 assertions**, with no skips. The existing independent-connection handoff race test also passed: one success, one rejection, and no duplicate handoff/audit state.
+- The revised benchmark ran against 1,000 physical units and 100 pending loans, using ten local PHP workers and 100 samples per endpoint. See the current results below.
+
+## Current transaction QR revision benchmark
+
+PRD KPI-06 sets a local p95 limit of **2,000 ms** for catalog-list and QR-validation requests. The benchmark used ten local PHP workers on loopback, with ten concurrent requests in each of ten rounds. Lookup and physical-unit handoff were timed separately; each returned the expected redirect (HTTP 302). The fixture was limited to `dwiassets_test`.
+
+| Endpoint | Samples | Min (ms) | Median (ms) | p95 (ms) | Max (ms) | HTTP results |
+|---|---:|---:|---:|---:|---:|---|
+| Catalog list | 100 | 466.27 | 569.28 | **807.51** | 821.92 | 100 × 200 |
+| Borrower transaction-QR lookup | 100 | 444.90 | 573.38 | **718.82** | 855.41 | 100 × 302 |
+| Unit handoff after transaction-QR lookup | 100 | 481.80 | 572.70 | **1,513.01** | 1,810.70 | 100 × 302 |
+
+All three measured p95 values were below 2,000 ms in the ten-worker local setup. The benchmark does not represent a school LAN or a single-worker deployment. `tests/Support/mysql_performance_verify.php` confirmed 1,000 units, 900 available units, 100 borrowed units, 100 handed-over loans, 100 loan-unit links, and 100 handoff audit entries after the run.
+
 ## Scope and isolation
 
 - The application database in `.env.example` is `dwiassets`; the isolated verification database was `dwiassets_test`.
@@ -54,7 +79,7 @@ Two independent PHP worker processes and MySQL connections attempted to hand off
 
 No double-lending, duplicate audit entry, or deadlock was observed.
 
-## Local performance benchmark
+## Historical local performance benchmark (pre-transaction QR revision)
 
 PRD KPI-06 requires that, with up to 1,000 physical units and 10 concurrent users, the 95th percentile for catalog-list and QR-validation requests is **at most 2,000 ms**.
 
@@ -92,7 +117,9 @@ php tests/Support/mysql_performance_verify.php
 The benchmark schema was freshly migrated before seeding. The test data remains in `dwiassets_test` for inspection; it is not production data.
 After the full MySQL suite ran, `dwiassets_test` was freshly migrated and seeded again for inspection. Its final state has 1,000 units and 100 pending one-unit loans; the 100-loan post-handoff counts above were verified immediately after the pooled benchmark, before the suite reset.
 
-## Full validation summary
+The current benchmark runner now measures catalog listing, Staff transaction-QR lookup, and unit handoff after lookup as separate endpoints. Re-run it against `dwiassets_test` before using any performance result for the revised workflow.
+
+## Historical full validation summary (pre-transaction QR revision)
 
 Commands run:
 

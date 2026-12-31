@@ -20,6 +20,7 @@ class LoanWorkflowService
     public function __construct(
         private ActivityLogger $activityLogger,
         private MySqlRoutineCaller $routineCaller,
+        private TransactionConfirmationService $transactionConfirmations,
     ) {}
 
     /**
@@ -81,6 +82,7 @@ class LoanWorkflowService
                 ]);
             }
 
+            $this->transactionConfirmations->ensureForLoan($loan);
             $this->recordWorkflowActivity($borrower, 'loan.requested', $loan, 'Pengajuan peminjaman dibuat.');
 
             return $loan;
@@ -334,8 +336,10 @@ class LoanWorkflowService
             );
 
             $returnId = $connection->selectOne('SELECT @dwi_return_id AS id')->id;
+            $returnBatch = ReturnBatch::query()->findOrFail($returnId);
+            $this->transactionConfirmations->ensureForReturn($returnBatch);
 
-            return ReturnBatch::query()->findOrFail($returnId);
+            return $returnBatch;
         }
 
         return DB::transaction(function () use ($loan, $borrower, $qrTokens): ReturnBatch {
@@ -407,6 +411,7 @@ class LoanWorkflowService
                 $loanUnit->update(['status' => 'menunggu_verifikasi']);
             }
 
+            $this->transactionConfirmations->ensureForReturn($returnBatch);
             $this->recordWorkflowActivity($borrower, 'return.requested', $returnBatch, 'Peminjam mengajukan pengembalian unit.');
 
             return $returnBatch;

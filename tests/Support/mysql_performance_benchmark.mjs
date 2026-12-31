@@ -67,16 +67,44 @@ async function login(user, url) {
     throw new Error(`Benchmark login failed with HTTP ${loginResponse.status}.`);
   }
 
-  const loanPage = await fetch(`${url}/petugas/peminjaman/${user.loans[0].id}`, {
+  const confirmationPage = await fetch(`${url}/petugas/konfirmasi`, {
     headers: { cookie: cookies },
   });
-  cookies = mergeCookies(cookies, loanPage);
+  cookies = mergeCookies(cookies, confirmationPage);
 
-  if (!loanPage.ok) {
-    throw new Error(`Could not open a Petugas loan page (HTTP ${loanPage.status}).`);
+  if (!confirmationPage.ok) {
+    throw new Error(`Could not open the Petugas confirmation page (HTTP ${confirmationPage.status}).`);
   }
 
-  return { baseUrl: url, cookies, token: csrfToken(await loanPage.text()), loans: user.loans };
+  return { baseUrl: url, cookies, token: csrfToken(await confirmationPage.text()), loans: user.loans };
+}
+
+async function lookupLoan(session, loan) {
+  const start = performance.now();
+  const response = await fetch(`${session.baseUrl}/petugas/konfirmasi`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: {
+      cookie: session.cookies,
+      'content-type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({
+      _token: session.token,
+      type: 'loan',
+      qr_token: loan.confirmation_token,
+    }),
+  });
+  session.cookies = mergeCookies(session.cookies, response);
+  await response.arrayBuffer();
+
+  if (response.status !== 302 && response.status !== 303) {
+    throw new Error(`Transaction QR lookup failed with HTTP ${response.status}.`);
+  }
+
+  return {
+    milliseconds: performance.now() - start,
+    status: response.status,
+  };
 }
 
 async function timedRequest(run) {
@@ -128,6 +156,7 @@ for (let index = 0; index < users.length; index++) {
   sessions.push(await login(users[index], baseUrls[index % baseUrls.length]));
 }
 const catalogResults = [];
+const transactionQrLookupResults = [];
 const handoffResults = [];
 
 for (let round = 0; round < 10; round++) {
@@ -147,26 +176,34 @@ for (let round = 0; round < 10; round++) {
     sessions.map((session) => {
       const loan = session.loans[round];
 
-      return timedRequest(() =>
-        fetch(`${session.baseUrl}/petugas/peminjaman/${loan.id}/serah-terima`, {
-          method: 'POST',
-          redirect: 'manual',
-          headers: {
-            cookie: session.cookies,
-            'content-type': 'application/x-www-form-urlencoded',
-          },
-          body: new URLSearchParams({
-            _token: session.token,
-            tokens: loan.token,
+      return (async () => {
+        const transactionQrLookup = await lookupLoan(session, loan);
+
+        const handoff = await timedRequest(() =>
+          fetch(`${session.baseUrl}/petugas/peminjaman/${loan.id}/serah-terima`, {
+            method: 'POST',
+            redirect: 'manual',
+            headers: {
+              cookie: session.cookies,
+              'content-type': 'application/x-www-form-urlencoded',
+            },
+            body: new URLSearchParams({
+              _token: session.token,
+              tokens: loan.token,
+            }),
           }),
-        }),
-      );
+        );
+
+        return { transactionQrLookup, handoff };
+      })();
     }),
   );
-  handoffResults.push(...handoffBatch);
+  transactionQrLookupResults.push(...handoffBatch.map((result) => result.transactionQrLookup));
+  handoffResults.push(...handoffBatch.map((result) => result.handoff));
 }
 
 console.log(JSON.stringify({
   catalog: summarize(catalogResults),
-  qr_handoff_validation: summarize(handoffResults),
+  transaction_qr_lookup: summarize(transactionQrLookupResults),
+  unit_scan_handoff_after_transaction_qr_lookup: summarize(handoffResults),
 }, null, 2));

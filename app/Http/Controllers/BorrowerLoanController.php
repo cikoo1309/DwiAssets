@@ -6,6 +6,8 @@ use App\Http\Requests\StoreLoanRequest;
 use App\Models\Asset;
 use App\Models\Loan;
 use App\Services\LoanWorkflowService;
+use App\Services\QrCodeRenderer;
+use App\Services\TransactionConfirmationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -63,16 +65,46 @@ class BorrowerLoanController extends Controller
             ->with('status', 'Pengajuan peminjaman berhasil dibatalkan.');
     }
 
-    public function show(Request $request, Loan $loan): View
-    {
+    public function show(
+        Request $request,
+        Loan $loan,
+        TransactionConfirmationService $confirmations,
+        QrCodeRenderer $qrCodeRenderer,
+    ): View {
         abort_unless((int) $loan->borrower_id === (int) $request->user()->getKey(), 404);
+
+        if ($loan->status === 'diajukan') {
+            $confirmations->ensureForLoan($loan);
+        }
 
         $loan->load([
             'items.asset',
             'items.units.assetUnit',
             'returns.items.loanUnit.assetUnit',
+            'returns.confirmation',
+            'confirmation',
         ]);
 
-        return view('loans.show', ['loan' => $loan]);
+        $returnQrDataUris = [];
+
+        foreach ($loan->returns as $returnBatch) {
+            if ($returnBatch->status !== 'menunggu_verifikasi') {
+                continue;
+            }
+
+            $confirmation = $confirmations->ensureForReturn($returnBatch);
+            $returnBatch->setRelation('confirmation', $confirmation);
+            $returnQrDataUris[$returnBatch->getKey()] = $qrCodeRenderer->dataUri($confirmation->qr_token);
+        }
+
+        $loanConfirmationQrDataUri = $loan->status === 'diajukan' && $loan->confirmation !== null
+            ? $qrCodeRenderer->dataUri($loan->confirmation->qr_token)
+            : null;
+
+        return view('loans.show', [
+            'loan' => $loan,
+            'loanConfirmationQrDataUri' => $loanConfirmationQrDataUri,
+            'returnQrDataUris' => $returnQrDataUris,
+        ]);
     }
 }

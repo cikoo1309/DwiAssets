@@ -4,9 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AssetUnit;
-use Endroid\QrCode\ErrorCorrectionLevel;
-use Endroid\QrCode\QrCode;
-use Endroid\QrCode\Writer\SvgWriter;
+use App\Services\QrCodeRenderer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -37,7 +35,7 @@ class QrLabelController extends Controller
         ]);
     }
 
-    public function printLabels(Request $request): View
+    public function printLabels(Request $request, QrCodeRenderer $qrCodeRenderer): View
     {
         $validated = $request->validate([
             'unit_ids' => ['required', 'array', 'min:1'],
@@ -52,17 +50,11 @@ class QrLabelController extends Controller
 
         abort_if($units->count() !== count($unitIds), 404);
 
-        $writer = new SvgWriter;
-        $labels = $units->map(function (AssetUnit $unit) use ($writer): array {
-            $qrCode = QrCode::create($unit->qr_token)
-                ->setErrorCorrectionLevel(ErrorCorrectionLevel::High)
-                ->setSize(240)
-                ->setMargin(8);
-
+        $labels = $units->map(function (AssetUnit $unit) use ($qrCodeRenderer): array {
             return [
                 'inventoryCode' => $unit->inventory_code,
                 'assetName' => $unit->asset->name,
-                'qrDataUri' => $writer->write($qrCode)->getDataUri(),
+                'qrDataUri' => $qrCodeRenderer->dataUri($unit->qr_token),
             ];
         });
 

@@ -6,7 +6,9 @@ use App\Http\Requests\RejectReasonRequest;
 use App\Http\Requests\StoreHandoffRequest;
 use App\Models\Loan;
 use App\Services\LoanWorkflowService;
+use App\Services\TransactionConfirmationService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class StaffLoanController extends Controller
@@ -15,7 +17,6 @@ class StaffLoanController extends Controller
     {
         return view('staff.loans.index', [
             'loans' => Loan::query()
-                ->with(['borrower:id,name,username', 'items.asset:id,name'])
                 ->where('status', 'diajukan')
                 ->orderBy('requested_at')
                 ->orderBy('id')
@@ -23,7 +24,7 @@ class StaffLoanController extends Controller
         ]);
     }
 
-    public function show(Loan $loan): View
+    public function show(Request $request, Loan $loan, TransactionConfirmationService $confirmations): View
     {
         $loan->load([
             'borrower:id,name,username',
@@ -32,17 +33,30 @@ class StaffLoanController extends Controller
             'items.units.assetUnit',
             'returns.borrower:id,name',
             'returns.items.loanUnit.assetUnit',
+            'confirmation',
         ]);
 
-        return view('staff.loans.show', ['loan' => $loan]);
+        $canConfirm = $confirmations->verifiedForStaff($request, $request->user(), 'loan', $loan) !== null;
+
+        if ($loan->status === 'diajukan' && ! $canConfirm) {
+            return view('staff.confirmations.required');
+        }
+
+        return view('staff.loans.show', ['loan' => $loan, 'canConfirm' => $canConfirm]);
     }
 
     public function approve(
         StoreHandoffRequest $request,
         Loan $loan,
         LoanWorkflowService $workflow,
+        TransactionConfirmationService $confirmations,
     ): RedirectResponse {
+        $confirmation = $confirmations->verifiedForStaff($request, $request->user(), 'loan', $loan);
+        abort_unless($confirmation !== null, 403, 'Validasi QR transaksi petugas diperlukan.');
+
         $handedOver = $workflow->handoffLoan($loan, $request->user(), $request->validated('tokens'));
+        $confirmations->consume($confirmation);
+        $confirmations->forgetStaffVerification($request);
 
         return to_route('staff.loans.show', $loan)->with(
             'status',
@@ -56,8 +70,14 @@ class StaffLoanController extends Controller
         RejectReasonRequest $request,
         Loan $loan,
         LoanWorkflowService $workflow,
+        TransactionConfirmationService $confirmations,
     ): RedirectResponse {
+        $confirmation = $confirmations->verifiedForStaff($request, $request->user(), 'loan', $loan);
+        abort_unless($confirmation !== null, 403, 'Validasi QR transaksi petugas diperlukan.');
+
         $rejected = $workflow->rejectLoan($loan, $request->user(), $request->validated('reason'));
+        $confirmations->consume($confirmation);
+        $confirmations->forgetStaffVerification($request);
 
         return to_route('staff.loans.show', $loan)->with(
             'status',

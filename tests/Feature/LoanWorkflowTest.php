@@ -10,10 +10,12 @@ use App\Models\LoanUnit;
 use App\Models\ReturnBatch;
 use App\Models\ReturnItem;
 use App\Models\User;
+use App\Services\TransactionConfirmationService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Str;
+use Tests\TestCase;
 
 $databaseTestTrait = in_array(env('DB_CONNECTION'), ['mysql', 'mariadb'], true)
     ? DatabaseMigrations::class
@@ -69,7 +71,24 @@ function makePendingLoan(User $borrower, array $requestedItems, string $dueDate,
         ]);
     }
 
+    app(TransactionConfirmationService::class)->ensureForLoan($loan);
+
     return $loan;
+}
+
+function lookupStaffTransaction(TestCase $test, User $staff, string $type, Loan|ReturnBatch $transaction): void
+{
+    $confirmation = $transaction->confirmation()->firstOrFail();
+    $targetRoute = $type === 'loan'
+        ? route('staff.loans.show', $transaction)
+        : route('staff.returns.show', $transaction);
+
+    $test->actingAs($staff)
+        ->post(route('staff.confirmations.store'), [
+            'type' => $type,
+            'qr_token' => $confirmation->qr_token,
+        ])
+        ->assertRedirect($targetRoute);
 }
 
 /**
@@ -97,6 +116,7 @@ function makeActiveLoan(User $borrower, array $units, string $dueDate): Loan
         'status' => 'dipinjam',
         'approved_at' => now(),
     ]);
+    app(TransactionConfirmationService::class)->consume($loan->confirmation()->firstOrFail());
 
     foreach ($units as $unit) {
         $loanItem = $loan->items()->where('asset_id', $unit->asset_id)->firstOrFail();
@@ -117,7 +137,7 @@ test('borrower can request multiple asset types without reserving inventory', fu
     $computers = makeLoanAsset('PC', 2);
     $mice = makeLoanAsset('Mouse', 3);
 
-    $this->actingAs($borrower)
+    $response = $this->actingAs($borrower)
         ->post(route('borrower.loans.store'), [
             'due_date' => today()->addDays(2)->toDateString(),
             'items' => [
@@ -128,8 +148,15 @@ test('borrower can request multiple asset types without reserving inventory', fu
         ->assertRedirect();
 
     $loan = Loan::query()->whereBelongsTo($borrower, 'borrower')->firstOrFail();
+    $response->assertRedirect(route('borrower.loans.show', $loan));
+    $this->get(route('borrower.loans.show', $loan))
+        ->assertOk()
+        ->assertSee('QR serah terima peminjaman')
+        ->assertSee($loan->confirmation->alternative_code);
 
     expect($loan->status)->toBe('diajukan')
+        ->and($loan->confirmation->qr_token)->toMatch('/\A[a-f0-9]{64}\z/')
+        ->and($loan->confirmation->alternative_code)->toMatch('/\A[0-9]{6}\z/')
         ->and($loan->items)->toHaveCount(2)
         ->and($computers['units']->every(fn (AssetUnit $unit) => $unit->fresh()->status === 'tersedia'))->toBeTrue()
         ->and($mice['units']->every(fn (AssetUnit $unit) => $unit->fresh()->status === 'tersedia'))->toBeTrue();
@@ -158,6 +185,8 @@ test('staff handoff requires the requested count for each asset type and rolls b
         ['asset' => $pcs['asset'], 'quantity' => 1],
         ['asset' => $mice['asset'], 'quantity' => 1],
     ], today()->toDateString());
+
+    lookupStaffTransaction($this, $staff, 'loan', $loan);
 
     $this->actingAs($staff)
         ->post(route('staff.loans.approve', $loan), [
@@ -189,6 +218,8 @@ test('an old same-day request expires instead of handing over units', function (
         today()->addDay()->toDateString(),
         now()->subDay(),
     );
+
+    lookupStaffTransaction($this, $staff, 'loan', $loan);
 
     $this->actingAs($staff)
         ->post(route('staff.loans.approve', $loan), ['tokens' => [$unit->qr_token]])
@@ -234,6 +265,8 @@ test('borrower cannot cancel a loan after staff has handed over units', function
     $loan = makePendingLoan($borrower, [['asset' => $asset['asset'], 'quantity' => 1]], today()->toDateString());
     $unit = $asset['units'][0];
 
+    lookupStaffTransaction($this, $staff, 'loan', $loan);
+
     $this->actingAs($staff)
         ->post(route('staff.loans.approve', $loan), ['tokens' => [$unit->qr_token]])
         ->assertRedirect(route('staff.loans.show', $loan));
@@ -260,6 +293,8 @@ test('borrower can request one partial return without making the unit available'
     $loanUnit = LoanUnit::query()->where('asset_unit_id', $unit->id)->firstOrFail();
 
     expect($returnBatch->status)->toBe('menunggu_verifikasi')
+        ->and($returnBatch->confirmation->qr_token)->toMatch('/\A[a-f0-9]{64}\z/')
+        ->and($returnBatch->confirmation->alternative_code)->toMatch('/\A[0-9]{6}\z/')
         ->and($loanUnit->status)->toBe('menunggu_verifikasi')
         ->and($unit->fresh()->status)->toBe('dipinjam');
 });
@@ -279,6 +314,94 @@ test('borrower return request rejects an unknown qr without changing transaction
         ->and($unit->fresh()->status)->toBe('dipinjam');
 });
 
+test('staff can retrieve a pending loan with its alternative code', function () {
+    $borrower = User::factory()->create();
+    $staff = User::factory()->petugas()->create();
+    $asset = makeLoanAsset('Adapter');
+    $loan = makePendingLoan($borrower, [['asset' => $asset['asset'], 'quantity' => 1]], today()->toDateString());
+
+    $this->actingAs($staff)
+        ->post(route('staff.confirmations.store'), [
+            'type' => 'loan',
+            'alternative_code' => $loan->confirmation->alternative_code,
+        ])
+        ->assertRedirect(route('staff.loans.show', $loan));
+
+    $this->get(route('staff.loans.show', $loan))
+        ->assertOk()
+        ->assertSee($loan->borrower->name)
+        ->assertSee($asset['asset']->name);
+});
+
+test('incorrect alternative codes are rate limited for staff', function () {
+    $borrower = User::factory()->create();
+    $staff = User::factory()->petugas()->create();
+    $asset = makeLoanAsset('Tablet');
+    $loan = makePendingLoan($borrower, [['asset' => $asset['asset'], 'quantity' => 1]], today()->toDateString());
+    $incorrectCode = $loan->confirmation->alternative_code === '000000' ? '000001' : '000000';
+
+    for ($attempt = 1; $attempt < 5; $attempt++) {
+        $this->actingAs($staff)
+            ->post(route('staff.confirmations.store'), [
+                'type' => 'loan',
+                'alternative_code' => $incorrectCode,
+            ])
+            ->assertSessionHasErrors('alternative_code');
+    }
+
+    $this->post(route('staff.confirmations.store'), [
+        'type' => 'loan',
+        'alternative_code' => $incorrectCode,
+    ])->assertStatus(429);
+});
+
+test('expired loan QR credentials are renewed without invalidating the pending request', function () {
+    $borrower = User::factory()->create();
+    $staff = User::factory()->petugas()->create();
+    $asset = makeLoanAsset('Router');
+    $loan = makePendingLoan($borrower, [['asset' => $asset['asset'], 'quantity' => 1]], today()->toDateString());
+    $expiredToken = $loan->confirmation->qr_token;
+
+    $this->travel(31)->minutes();
+
+    $this->actingAs($borrower)
+        ->get(route('borrower.loans.show', $loan))
+        ->assertOk()
+        ->assertSee('QR serah terima peminjaman');
+
+    $confirmation = $loan->confirmation()->firstOrFail();
+    expect($confirmation->qr_token)->not->toBe($expiredToken)
+        ->and($loan->fresh()->status)->toBe('diajukan');
+
+    $this->actingAs($staff)
+        ->post(route('staff.confirmations.store'), [
+            'type' => 'loan',
+            'qr_token' => $expiredToken,
+        ])
+        ->assertSessionHasErrors('qr_token');
+});
+
+test('loan QR credentials cannot be used as return credentials or by borrowers', function () {
+    $borrower = User::factory()->create();
+    $staff = User::factory()->petugas()->create();
+    $asset = makeLoanAsset('Dock');
+    $loan = makePendingLoan($borrower, [['asset' => $asset['asset'], 'quantity' => 1]], today()->toDateString());
+
+    $this->actingAs($staff)
+        ->post(route('staff.confirmations.store'), [
+            'type' => 'return',
+            'qr_token' => $loan->confirmation->qr_token,
+        ])
+        ->assertSessionHasErrors('qr_token');
+
+    $this->actingAs($borrower)
+        ->post(route('staff.confirmations.store'), [
+            'type' => 'loan',
+            'qr_token' => $loan->confirmation->qr_token,
+        ])
+        ->assertForbidden();
+});
+
 test('staff must scan the exact return batch before confirming conditions', function () {
     $borrower = User::factory()->create();
     $staff = User::factory()->petugas()->create();
@@ -291,6 +414,8 @@ test('staff must scan the exact return batch before confirming conditions', func
         ->post(route('borrower.returns.store', $loan), ['tokens' => [$returnUnit->qr_token]]);
     $returnBatch = ReturnBatch::query()->firstOrFail();
     $returnItem = ReturnItem::query()->where('return_id', $returnBatch->id)->firstOrFail();
+
+    lookupStaffTransaction($this, $staff, 'return', $returnBatch);
 
     $this->actingAs($staff)
         ->post(route('staff.returns.verify', $returnBatch), [
@@ -315,6 +440,8 @@ test('verified partial returns update unit and parent statuses and snapshot late
         ->post(route('borrower.returns.store', $loan), ['tokens' => [$returnedUnit->qr_token]]);
     $returnBatch = ReturnBatch::query()->firstOrFail();
     $returnItem = ReturnItem::query()->where('return_id', $returnBatch->id)->firstOrFail();
+
+    lookupStaffTransaction($this, $staff, 'return', $returnBatch);
 
     $this->actingAs($staff)
         ->post(route('staff.returns.verify', $returnBatch), [
@@ -348,6 +475,8 @@ test('returning every unit completes the loan and records an unset fine rate as 
     $returnBatch = ReturnBatch::query()->firstOrFail();
     $returnItem = ReturnItem::query()->firstOrFail();
 
+    lookupStaffTransaction($this, $staff, 'return', $returnBatch);
+
     $this->actingAs($staff)
         ->post(route('staff.returns.verify', $returnBatch), [
             'tokens' => $unit->qr_token,
@@ -373,12 +502,14 @@ test('rejected return batch restores loan-unit state and preserves the inventory
         ->post(route('borrower.returns.store', $loan), ['tokens' => [$unit->qr_token]]);
     $returnBatch = ReturnBatch::query()->firstOrFail();
 
+    lookupStaffTransaction($this, $staff, 'return', $returnBatch);
+
     $this->actingAs($staff)
         ->post(route('staff.returns.reject', $returnBatch), ['reason' => 'Unit tidak diserahkan'])
         ->assertRedirect(route('staff.returns.show', $returnBatch));
 
     $this->post(route('staff.returns.reject', $returnBatch), ['reason' => 'Percobaan kedua'])
-        ->assertSessionHasErrors('reason');
+        ->assertForbidden();
 
     expect($returnBatch->fresh()->status)->toBe('ditolak')
         ->and($returnBatch->fresh()->rejection_reason)->toBe('Unit tidak diserahkan')
@@ -413,22 +544,31 @@ test('borrower and staff workflow screens include QR scanning with manual fallba
 
     $this->actingAs($staff)
         ->get(route('staff.loans.index'))
-        ->assertOk();
+        ->assertOk()
+        ->assertSee('Pengajuan menunggu QR peminjam');
+    $this->get(route('staff.confirmations.create'))
+        ->assertOk()
+        ->assertSee('data-qr-scanner');
+    lookupStaffTransaction($this, $staff, 'loan', $loan);
     $this->get(route('staff.loans.show', $loan))
         ->assertOk()
         ->assertSee('data-qr-scanner');
     $this->post(route('staff.loans.approve', $loan), ['tokens' => [$unit->qr_token]]);
-    $this->actingAs($borrower)->post(route('borrower.returns.store', $loan), ['tokens' => [$unit->qr_token]]);
+    $this->actingAs($borrower)
+        ->post(route('borrower.returns.store', $loan), ['tokens' => [$unit->qr_token]]);
+    $returnBatch = ReturnBatch::query()->firstOrFail();
+    lookupStaffTransaction($this, $staff, 'return', $returnBatch);
     $this->actingAs($borrower)->get(route('borrower.loans.show', $loan))
         ->assertOk()
         ->assertSee('data-qr-scanner')
-        ->assertSee('masukkan atau tempel token pada kolom di atas.');
+        ->assertSee('QR konfirmasi pengembalian')
+        ->assertSee($returnBatch->confirmation->alternative_code);
     $returnBatch = ReturnBatch::query()->firstOrFail();
 
     $this->actingAs($staff)
         ->get(route('staff.returns.index'))
         ->assertOk()
-        ->assertSee($unit->inventory_code);
+        ->assertSee('Pengembalian menunggu QR peminjam');
     $this->get(route('staff.returns.show', $returnBatch))
         ->assertOk()
         ->assertSee('data-qr-scanner');

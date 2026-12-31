@@ -14,6 +14,7 @@ use App\Http\Controllers\LoanUnitLossController;
 use App\Http\Controllers\StaffLoanController;
 use App\Http\Controllers\StaffReportController;
 use App\Http\Controllers\StaffReturnController;
+use App\Http\Controllers\StaffTransactionConfirmationController;
 use App\Http\Middleware\PreventSensitivePageCaching;
 use Illuminate\Support\Facades\Route;
 
@@ -68,6 +69,9 @@ Route::middleware(['auth', PreventSensitivePageCaching::class])->group(function 
     });
 
     Route::prefix('petugas')->name('staff.')->middleware('role:petugas')->group(function () {
+        Route::get('/konfirmasi', [StaffTransactionConfirmationController::class, 'create'])->name('confirmations.create');
+        Route::post('/konfirmasi', [StaffTransactionConfirmationController::class, 'store'])->name('confirmations.store');
+
         Route::get('/peminjaman', [StaffLoanController::class, 'index'])->name('loans.index');
         Route::get('/peminjaman/{loan}', [StaffLoanController::class, 'show'])->name('loans.show');
         Route::post('/peminjaman/{loan}/serah-terima', [StaffLoanController::class, 'approve'])->name('loans.approve');

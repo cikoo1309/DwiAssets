@@ -15,6 +15,8 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        $this->call(DefaultAssetsSeeder::class);
+
         $admin = config('dwiassets.initial_admin');
 
         if (! filled($admin['name']) || ! filled($admin['username']) || ! filled($admin['password'])) {

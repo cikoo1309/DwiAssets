@@ -16,6 +16,17 @@
         @if ($loan->rejection_reason)
             <p class="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">Alasan penolakan: {{ $loan->rejection_reason }}</p>
         @endif
+        @if ($loanConfirmationQrDataUri)
+            <section class="mt-5 grid gap-5 rounded-2xl border border-indigo-200 bg-indigo-50 p-5 sm:grid-cols-[auto_1fr] sm:items-center">
+                <img src="{{ $loanConfirmationQrDataUri }}" alt="QR konfirmasi peminjaman #{{ $loan->id }}" class="size-44 rounded-lg border border-white bg-white p-2">
+                <div>
+                    <h2 class="text-lg font-bold">QR serah terima peminjaman</h2>
+                    <p class="mt-1 text-sm leading-6 text-slate-600">Tunjukkan QR ini kepada petugas. QR dan kode berlaku sampai {{ $loan->confirmation->expires_at->format('d M Y H:i') }}; buka ulang halaman ini untuk memperbarui jika kedaluwarsa.</p>
+                    <p class="mt-4 text-sm font-semibold text-slate-700">Kode alternatif</p>
+                    <p class="mt-1 font-mono text-3xl font-bold tracking-[0.3em] text-indigo-800">{{ $loan->confirmation->alternative_code }}</p>
+                </div>
+            </section>
+        @endif
         @if ($loan->status === 'diajukan')
             <form method="POST" action="{{ route('borrower.loans.cancel', $loan) }}" class="mt-4">
                 @csrf
@@ -70,6 +81,18 @@
                             <p class="font-semibold">Batch #{{ $returnBatch->id }}</p>
                             <p class="text-slate-500">{{ str_replace('_', ' ', ucfirst($returnBatch->status)) }} · {{ $returnBatch->requested_at->format('d M Y H:i') }}</p>
                         </div>
+                        @if ($returnBatch->status === 'menunggu_verifikasi' && isset($returnQrDataUris[$returnBatch->id]))
+                            <div class="mt-4 grid gap-4 rounded-xl border border-indigo-200 bg-indigo-50 p-4 sm:grid-cols-[auto_1fr] sm:items-center">
+                                <img src="{{ $returnQrDataUris[$returnBatch->id] }}" alt="QR konfirmasi pengembalian batch {{ $returnBatch->id }}" class="size-36 rounded-lg border border-white bg-white p-2">
+                                <div>
+                                    <h3 class="font-bold">QR konfirmasi pengembalian</h3>
+                                    <p class="mt-1 text-sm text-slate-600">Tunjukkan kepada petugas sebelum pemeriksaan unit.</p>
+                                    <p class="mt-3 text-sm font-semibold text-slate-700">Kode alternatif</p>
+                                    <p class="mt-1 font-mono text-2xl font-bold tracking-[0.3em] text-indigo-800">{{ $returnBatch->confirmation->alternative_code }}</p>
+                                    <p class="mt-2 text-xs text-slate-500">Berlaku sampai {{ $returnBatch->confirmation->expires_at->format('d M Y H:i') }}. Buka ulang halaman untuk memperbarui jika kedaluwarsa.</p>
+                                </div>
+                            </div>
+                        @endif
                         @if ($returnBatch->rejection_reason)
                             <p class="mt-2 text-sm text-rose-700">Alasan penolakan: {{ $returnBatch->rejection_reason }}</p>
                         @endif

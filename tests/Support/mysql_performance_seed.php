@@ -5,6 +5,7 @@ use App\Models\Category;
 use App\Models\Loan;
 use App\Models\LoanItem;
 use App\Models\User;
+use App\Services\TransactionConfirmationService;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -111,9 +112,11 @@ for ($round = 0; $round < 10; $round++) {
             'asset_id' => $asset->id,
             'quantity' => 1,
         ]);
+        $confirmation = app(TransactionConfirmationService::class)->ensureForLoan($loan);
         $benchmarkUsers[$staffIndex]['loans'][] = [
             'id' => $loan->id,
             'token' => $unitsByAsset[$staffIndex][$round],
+            'confirmation_token' => $confirmation->qr_token,
         ];
     }
 }

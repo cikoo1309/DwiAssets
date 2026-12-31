@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'borrower_id',
@@ -47,5 +48,10 @@ class Loan extends Model
     public function returns(): HasMany
     {
         return $this->hasMany(ReturnBatch::class);
+    }
+
+    public function confirmation(): HasOne
+    {
+        return $this->hasOne(TransactionConfirmation::class);
     }
 }
